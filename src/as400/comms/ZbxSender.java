@@ -75,6 +75,17 @@ public class ZbxSender {
         return len;
     }//checkHeader()
 
+    /*
+     * TCP can deliver a single message in several parts, so repeat reading until all data are received.
+     * Returns the number of bytes read; it is less than len only if the connection was closed by the other side.
+     */
+    public static int readFully(InputStream in, byte[] buf, int off, int len) throws IOException {
+        int total = 0, read;
+        while (total < len && 0 < (read = in.read(buf, off + total, len - total)))
+            total += read;
+        return total;
+    }//readFully()
+
     private boolean tcpConnectFailover(int level, ZbxAddrList addrs) {
         Util.log(Util.LOG_DEBUG," In tcpConnectFailover()");
         String zbxServer = null;
@@ -134,7 +145,7 @@ public class ZbxSender {
 
             byte[] respData = new byte[13];//'Z','B','X','D',0x01 + 8-byte length
             int len;
-            int read = zbxIn.read(respData);
+            int read = readFully(zbxIn, respData, 0, respData.length);
             if (respData.length==read && (len = checkHeader(respData)) >0) {
                 //read the length of real datas
                 Util.log(Util.LOG_DEBUG,"ZBXD header is OK, data length=%d",len);

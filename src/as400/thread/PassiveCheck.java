@@ -14,6 +14,8 @@ public class PassiveCheck extends ZabbixThread {
     //class variables
     private int process_num;
     private Socket s = null;
+    //the maximum size of a single request, it protects the agent against memory exhaustion
+    private static final int MAX_REQUEST_SIZE = 16 * 1024 * 1024;
     //static class variables
     private static int process_count = 0;
     private static int process_busy = 0;
@@ -228,6 +230,13 @@ public class PassiveCheck extends ZabbixThread {
         zbxOut.flush();
     }//processPassiveCheckJSON()
 
+    private static boolean isHeaderPrefix(byte[] data, int len) {
+        for (int i = 0; i < len; i++)
+            if (data[i] != ZbxSender.header[i])
+                return false;
+        return true;
+    }//isHeaderPrefix()
+
     //real processing of incoming request
     private void processListener(Socket s) {
         Util.log(Util.LOG_DEBUG,"In PassiveCheck.process(), #%d", process_num);
@@ -243,18 +252,33 @@ public class PassiveCheck extends ZabbixThread {
             int i = -1, len = ZbxSender.header.length; //length of header only
             byte[] reqData = new byte[1024];
             int read = zbxIn.read(reqData, 0, len);
+            //the header can be received in several parts
+            while (0 < read && read < len && isHeaderPrefix(reqData, read)) {
+                int n = zbxIn.read(reqData, read, len - read);
+                if (0 >= n)
+                    break;
+                read += n;
+            }//while
             if ( len == read && reqData[0] == ZbxSender.header[0] &&
                                 reqData[1] == ZbxSender.header[1] &&
                                 reqData[2] == ZbxSender.header[2] &&
                                 reqData[3] == ZbxSender.header[3] &&
                                 reqData[4] == ZbxSender.header[4] ) {
                 len = 8;    //length of the size field
-                read = zbxIn.read(reqData, read, len);
+                read = ZbxSender.readFully(zbxIn, reqData, read, len);
                 if (len == read && (len = ZbxSender.checkHeader(reqData)) > 0) {
                     //read the length of real datas
                     Util.log(Util.LOG_DEBUG,"ZBXD header is OK, data length=%d",len);
+                    if (MAX_REQUEST_SIZE < len) {
+                        Util.log(Util.LOG_WARNING, "PassiveCheck.process(): request is too large (%d bytes), ignored", len);
+                        return;
+                    }//if
                     reqData = new byte[len];
-                    read = zbxIn.read(reqData);
+                    read = ZbxSender.readFully(zbxIn, reqData, 0, len);
+                    if (read < len) {
+                        Util.log(Util.LOG_WARNING, "PassiveCheck.process(): request is incomplete (%d of %d bytes), ignored", read, len);
+                        return;
+                    }//if
                     requestStr = new String(reqData, Util.getUtf8());
 
                     try {
