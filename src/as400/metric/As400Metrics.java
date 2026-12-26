@@ -904,11 +904,14 @@ public class As400Metrics {
                         prop.setProperty("date format",       "iso"      );
                         prop.setProperty("time format",       "iso"      );
                         prop.setProperty("decimal separator", "."        );
+                        //cancel a query that is really running too long; by default, the timeout is compared
+                        //with the time estimated by the optimizer, so a query can be rejected without running it
+                        prop.setProperty("query timeout mechanism", "cancel");
                         try (
                             java.sql.Connection conn = driver.connect(system, prop, "defaultSchema");
                             java.sql.Statement st = conn.createStatement();
                         ) {
-                            st.setQueryTimeout((int)(req.getTimeout_ms()/1000));//in seconds, not milliseconds
+                            st.setQueryTimeout(Math.max(1, (int)(req.getTimeout_ms()/1000)));//in seconds, not milliseconds; 0 means no limit
                             if (st.execute(sql)) {
                                 try (java.sql.ResultSet rs = st.getResultSet()) {
                                     if (null != rs && rs.next())
@@ -953,11 +956,14 @@ public class As400Metrics {
                         prop.setProperty("date format",       "iso"      );
                         prop.setProperty("time format",       "iso"      );
                         prop.setProperty("decimal separator", "."        );
+                        //cancel a query that is really running too long; by default, the timeout is compared
+                        //with the time estimated by the optimizer, so a query can be rejected without running it
+                        prop.setProperty("query timeout mechanism", "cancel");
                         try (
                             java.sql.Connection conn = driver.connect(system, prop, "defaultSchema");
                             java.sql.Statement st = conn.createStatement();
                         ) {
-                            st.setQueryTimeout((int)(req.getTimeout_ms()/1000));//in seconds, not in milliseconds
+                            st.setQueryTimeout(Math.max(1, (int)(req.getTimeout_ms()/1000)));//in seconds, not in milliseconds; 0 means no limit
                             if (st.execute(sql)) {
                                 try (java.sql.ResultSet rs = st.getResultSet()) {
                                     if (null != rs) {
