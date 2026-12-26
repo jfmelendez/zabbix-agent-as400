@@ -28,6 +28,8 @@ public class Config {
            static final String ip_regexp       = "[0-9]{1,3}.[0-9]{1,3}.[0-9]{1,3}.[0-9]{1,3}";
            static final boolean ZBX_KEY_ACCESS_ALLOW = true;
            static final boolean ZBX_KEY_ACCESS_DENY  = false;
+    //items that run SQL requests, they are denied by default
+    private static final String[] SQL_KEYS     = {"as400.sql.select", "as400.sql.get"};
 
     //internal (nested) classes
     static class ZbxAlias {
@@ -388,14 +390,27 @@ public class Config {
         }//if(contains)
     }//addZbxKeyAccessRule()
 
+    //returns true if the rule is related to SQL items, either by exact name or by wildcard (except of "*")
+    private static boolean isSqlRule(ZbxKeyAccessRule rule) {
+        if (!"*".equals(rule.key))
+            for (String key: SQL_KEYS)
+                if (Util.zbxWildcardMatch(key, rule.key))
+                    return true;
+        return false;
+    }//isSqlRule()
+
     private static void zbxFinalizeKeyAccessRulesConfiguration() throws ZbxException {
         ZbxKeyAccessRule rule, sysrun_deny = null, agent_exit_deny = null, agent_debug_deny = null;
+        ZbxKeyAccessRule[] sql_deny = new ZbxKeyAccessRule[SQL_KEYS.length];
+        int[] sql_index = new int[SQL_KEYS.length];
         int i, rules_num, sysrun_index, agent_exit_index, agent_debug_index;
 
         try {
             sysrun_deny      = new ZbxKeyAccessRule("system.run[*]", false);
             agent_exit_deny  = new ZbxKeyAccessRule("agent.exit", false);
             agent_debug_deny = new ZbxKeyAccessRule("agent.debug.active.thread", false);
+            for (i = 0; i < SQL_KEYS.length; i++)
+                sql_deny[i]  = new ZbxKeyAccessRule(SQL_KEYS[i] + "[*]", false);
         } catch (ZbxException ex) {
             Util.log(Util.LOG_ERROR, ex, "Service default access rule creation error");
         }
@@ -407,6 +422,9 @@ public class Config {
             rules_num--;
         if ( 0 <= (agent_debug_index = key_access_rules.indexOf(agent_debug_deny)) )
             rules_num--;
+        for (i = 0; i < SQL_KEYS.length; i++)
+            if ( 0 <= (sql_index[i] = key_access_rules.indexOf(sql_deny[i])) )
+                rules_num--;
 
         if (0 != rules_num) {
             //throw out all rules after '*', because they would never match
@@ -420,6 +438,9 @@ public class Config {
                         agent_exit_index = i;
                     if (i < agent_debug_index)
                         agent_debug_index = i;
+                    for (int k = 0; k < SQL_KEYS.length; k++)
+                        if (i < sql_index[k])
+                            sql_index[k] = i;
                     break;
                 }//if(found "*")
             }//for
@@ -438,8 +459,9 @@ public class Config {
                 rule = key_access_rules.get(i);
                 if (true != rule.type)
                     break;
-                //system.run allow rules are not redundant because of default system.run[*] deny rule
-                if (!"system.run".equals(rule.key)) {
+                //system.run allow rules are not redundant because of default system.run[*] deny rule;
+                //the same is for SQL items
+                if (!"system.run".equals(rule.key) && !isSqlRule(rule)) {
                     if (i != sysrun_index && i != agent_exit_index && i != agent_debug_index ) {
                         Util.log(Util.LOG_WARNING,"removed redundant trailing AllowKey \"%s\" rule",
                             rule.pattern);
@@ -460,6 +482,9 @@ public class Config {
             key_access_rules.add(agent_exit_deny);
         if (0 > agent_debug_index)
             key_access_rules.add(agent_debug_deny);
+        for (i = 0; i < SQL_KEYS.length; i++)
+            if (0 > sql_index[i])
+                key_access_rules.add(sql_deny[i]);
 
         //optimizization: relocate rules to array, remove initial patterns
         key_access_rules_array = key_access_rules.toArray(new ZbxKeyAccessRule[] {});
