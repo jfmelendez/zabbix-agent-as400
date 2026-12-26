@@ -404,26 +404,40 @@ public class Procstat {
         StringBuilder buf = new StringBuilder();
         buf.append("[");
         boolean first = true;
+        ArrayList<Jobinfo> jobs = new ArrayList<Jobinfo>();
         synchronized(jobinfo_list) {
             for (Enumeration<Jobinfo> e = jobinfo_list.elements(); e.hasMoreElements(); ) {
                 Jobinfo ji = e.nextElement();
-                if (ms >= ji.cpu_used)
-                    continue;
-                if (first) 
-                    first = false;
-                else
-                    buf.append(",");
-                buf.append("\n {\"num\":\"");
-                buf.append(ji.jobnum);
-                buf.append("\",\"user\":\"");
-                buf.append(ji.usrname);
-                buf.append("\",\"name\":\"");
-                buf.append(ji.jobname);
-                buf.append("\",\"usage\":");
-                buf.append(getPercentage(mode, ji.jobnum, ji.usrname, ji.jobname, "", true));
-                buf.append("}");
+                if (ms < ji.cpu_used)
+                    jobs.add(ji);
             }//for
         }//sync(jobinfo_list)
+        //getPercentage() locks query_list and then jobinfo_list, so it must not be called while jobinfo_list
+        //is locked: the opposite order of locks causes a deadlock
+        for (Jobinfo ji: jobs) {
+            Float usage;
+            try {
+                usage = getPercentage(mode, ji.jobnum, ji.usrname, ji.jobname, "", true);
+            } catch (ZbxException ex) {
+                //the job could disappear after the list was copied, just ignore such job
+                Util.log(Util.LOG_DEBUG," Procstat.jobGet(): job %s/%s/%s is ignored: %s",
+                    ji.jobnum, ji.usrname, ji.jobname, ex.getMessage());
+                continue;
+            }//try-catch
+            if (first)
+                first = false;
+            else
+                buf.append(",");
+            buf.append("\n {\"num\":\"");
+            buf.append(ji.jobnum);
+            buf.append("\",\"user\":\"");
+            buf.append(ji.usrname);
+            buf.append("\",\"name\":\"");
+            buf.append(ji.jobname);
+            buf.append("\",\"usage\":");
+            buf.append(usage);
+            buf.append("}");
+        }//for(jobs)
         buf.append("\n]\n");
         return buf.toString();
     }//jobDiscovery()
