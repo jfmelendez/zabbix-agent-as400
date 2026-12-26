@@ -304,7 +304,10 @@ public class Procstat {
                 ((As400Thread)Thread.currentThread()).setAs400CommError(false);
             }//if
 
-        } catch (IOException ex) {
+        } catch (IOException|NoSuchElementException ex) {
+            //The jobs enumeration loads its data from AS/400 in blocks; if the connection is lost at that moment,
+            //the Toolbox reports it as NoSuchElementException (unchecked), hiding the original IOException.
+            //Skip this pass only: the next one will reconnect.
             if (!((As400Thread)Thread.currentThread()).isAs400CommError()) {
                 Util.log(Util.LOG_WARNING," Procstat.updateJobinfoList() communication to AS/400 error: %s", ex);
                 ((As400Thread)Thread.currentThread()).setAs400CommError(true);
