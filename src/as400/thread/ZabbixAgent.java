@@ -65,6 +65,11 @@ public class ZabbixAgent extends ZabbixThread implements As400Thread {
                 AS400 system = ((As400Thread)Thread.currentThread()).getAs400();
                 if (system.isConnected())
                     system.disconnectAllServices();
+                //do not repeat commands: the first attempt could be executed already before the connection was lost
+                if (req.getKeyName().startsWith("system.run") || 0 != (command.getFlags() & Util.CF_USERPARAMETER)) {
+                    ((As400Thread)Thread.currentThread()).setAs400CommError(true);
+                    throw new ZbxException(ex.toString());
+                }//if(command)
                 try {
                     ret = RequestThread.getResult(command, req);
                 } catch (Throwable ex1) {

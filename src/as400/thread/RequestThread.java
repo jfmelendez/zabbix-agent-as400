@@ -12,7 +12,7 @@ public class RequestThread extends Thread implements As400Thread {
     private DataObject ret;
     private boolean completed;
     private Thread parent_thread;
-    private Exception e;
+    private Throwable e;
 
     public RequestThread(ZbxMetric command, AgentRequest req) {
         super();
@@ -27,13 +27,14 @@ public class RequestThread extends Thread implements As400Thread {
     public void run() {
         try {
             this.ret = command.process(req);
-        } catch (ZbxException|IOException ex) {
+        } catch (Throwable ex) {
+            //keep any error (not only the expected ones), otherwise it would be reported as a timeout
             this.e = ex;
         }
         this.completed = true;
     }//run()
 
-    public static DataObject getResult(ZbxMetric command, AgentRequest req) throws Exception {
+    public static DataObject getResult(ZbxMetric command, AgentRequest req) throws ZbxException, IOException {
         RequestThread rt = new RequestThread(command, req);
         try {
             rt.start();
@@ -64,7 +65,12 @@ public class RequestThread extends Thread implements As400Thread {
 //                zt.initAs400();                         //and reinitialize the AS400 object for safety
                 throw new ZbxException("Timeout " + req.getTimeout_ms()/1000 + " seconds expired.");
             }
-        } catch (Exception ex) {
+        } catch (ZbxException|IOException ex) {
+            //IOException must be passed as is: the caller uses it to detect communication errors and to reconnect
+            throw ex;
+        } catch (Throwable ex) {
+            //unexpected error: report it for this item only, it should not stop the agent
+            Util.log(Util.LOG_ERROR, ex, "Unexpected error during processing of '%s':", req.getUnparsedKey());
             throw new ZbxException(ex.toString());
         }
     }//getResult()
