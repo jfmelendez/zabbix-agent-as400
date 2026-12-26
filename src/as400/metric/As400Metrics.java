@@ -911,8 +911,7 @@ public class As400Metrics {
                             java.sql.Connection conn = driver.connect(system, prop, "defaultSchema");
                             java.sql.Statement st = conn.createStatement();
                         ) {
-                            st.setQueryTimeout(Math.max(1, (int)(req.getTimeout_ms()/1000)));//in seconds, not milliseconds; 0 means no limit
-                            if (st.execute(sql)) {
+                            if (executeSql(st, sql, req.getTimeout_ms())) {
                                 try (java.sql.ResultSet rs = st.getResultSet()) {
                                     if (null != rs && rs.next())
                                         res = rs.getString(1); //get a single value only
@@ -963,8 +962,7 @@ public class As400Metrics {
                             java.sql.Connection conn = driver.connect(system, prop, "defaultSchema");
                             java.sql.Statement st = conn.createStatement();
                         ) {
-                            st.setQueryTimeout(Math.max(1, (int)(req.getTimeout_ms()/1000)));//in seconds, not in milliseconds; 0 means no limit
-                            if (st.execute(sql)) {
+                            if (executeSql(st, sql, req.getTimeout_ms())) {
                                 try (java.sql.ResultSet rs = st.getResultSet()) {
                                     if (null != rs) {
                                         java.sql.ResultSetMetaData rsmd = rs.getMetaData();
@@ -1050,6 +1048,35 @@ public class As400Metrics {
         }//try-catch
 
     }//init()
+
+    /*
+     * Executes the SQL request and stops it on the server side if it is running too long.
+     * RequestThread interrupts this thread after timeout_ms; the driver drops its own cancel request in this case,
+     * and the query continues to run in the QZDASOINIT job. Therefore:
+     *  - the driver should cancel the query 1 second earlier (when possible);
+     *  - if this thread was interrupted anyway, then cancel the query explicitly.
+     */
+    private static boolean executeSql(java.sql.Statement st, String sql, long timeout_ms) throws java.sql.SQLException {
+        long start = System.nanoTime();
+        int seconds = (int)(timeout_ms / 1000);
+        st.setQueryTimeout(Math.max(1, seconds - 1)); //in seconds, not in milliseconds; 0 means no limit
+        try {
+            return st.execute(sql);
+        } catch (java.sql.SQLException ex) {
+            boolean interrupted = false;
+            for (Throwable t = ex; null != t && !interrupted; t = t.getCause())
+                interrupted = (t instanceof InterruptedException);
+            if (interrupted || (System.nanoTime() - start) / 1000000l >= timeout_ms) {
+                Util.log(Util.LOG_WARNING, " As400Metric.executeSql(): timeout, cancelling the query: '%s'", sql);
+                try {
+                    st.cancel();
+                } catch (java.sql.SQLException ex1) {
+                    Util.log(Util.LOG_WARNING, " As400Metric.executeSql(): could not cancel the query: %s", ex1);
+                }//try-catch
+            }//if(timeout)
+            throw ex;
+        }//try-catch
+    }//executeSql()
 
     public static String executeStr(String cmd, int mode) throws ZbxException, IOException {
         String output;
