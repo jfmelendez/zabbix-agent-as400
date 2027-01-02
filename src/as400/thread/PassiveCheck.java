@@ -57,10 +57,14 @@ public class PassiveCheck extends ZabbixThread {
                 if (null != s)
                     Util.log(Util.LOG_DEBUG," Thread [%s]: got incoming connection from %s",
                             Thread.currentThread().getName(), s.getInetAddress().getHostAddress());
-                while (null != s && null == t) {
+                while (null != s && null == t && Config.running) {
                     synchronized (proc_avail) {
                         if (0 < proc_avail.size()) {
                             t = proc_avail.remove(proc_avail.size()-1);
+                        } else {
+                            //all threads are busy: sleep until some of them is finished (see run()),
+                            //the timeout is needed to check the Config.running flag only
+                            proc_avail.wait(1000);
                         }//if
                     }//sync
                     if (null != t) {
@@ -70,10 +74,10 @@ public class PassiveCheck extends ZabbixThread {
                             t.s = s;
                             t.notify();
                         }//sync
-                    } else {
-                        Thread.yield();
-                    }
+                    }//if(thread found)
                 }//while (there is socket to process)
+                if (null != s && null == t) //agent is stopping
+                    try { s.close(); } catch (IOException ex) { ; }
             }//while (running)
         } catch (Exception ex) {
             Util.log(Util.LOG_ERROR,"PassiveCheck.init() error: %s", ex);
@@ -99,7 +103,9 @@ public class PassiveCheck extends ZabbixThread {
         synchronized (this) {
             while (Config.running) {
                 try {
-                    wait ();
+                    //the socket could be assigned already before this thread is started, the notification is lost then
+                    if (null == this.s)
+                        wait ();
                     if (null != this.s) {
                         if (checkConnection(s))
                             processListener (s);
@@ -108,6 +114,7 @@ public class PassiveCheck extends ZabbixThread {
                         s = null;
                         synchronized (proc_avail) {
                             proc_avail.add(this);
+                            proc_avail.notify();
                         }//sync
                     }//if
                 } catch (InterruptedException ex) {
